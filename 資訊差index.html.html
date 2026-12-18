@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Information Gap（資訊差）工作單生成器</title>
+<meta name="description" content="輸入一份完整表格，自動分成 A、B 兩份互補的資訊差工作單，並附教師解答，可直接列印或存成 PDF。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@500;700&family=Noto+Sans+TC:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#f3f6f5; --surface:#ffffff; --ink:#1d2a44; --muted:#55627a;
+  --line:#c9d3d1; --seal:#b3342a; --seal-ink:#ffffff; --jade:#2f6f63; --focus:#1d5fd1; --ok:#2f6f63;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#141b24; --surface:#1b2431; --ink:#e7ecf3; --muted:#9aa8bb;
+    --line:#2f3b4d; --seal:#e0685c; --seal-ink:#1a1010; --jade:#6fc2b1; --focus:#7fb0ff; --ok:#6fc2b1;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#141b24; --surface:#1b2431; --ink:#e7ecf3; --muted:#9aa8bb;
+  --line:#2f3b4d; --seal:#e0685c; --seal-ink:#1a1010; --jade:#6fc2b1; --focus:#7fb0ff; --ok:#6fc2b1;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;line-height:1.7;font-size:16px}
+:focus-visible{outline:3px solid var(--focus);outline-offset:2px;border-radius:4px}
+.wrap{max-width:78rem;margin:0 auto;padding:0 1.5rem}
+.bar{display:flex;justify-content:space-between;align-items:center;padding:1rem 0;gap:1rem}
+.bar a,.theme{font:inherit;font-size:.875rem;color:var(--muted);background:none;border:1px solid var(--line);
+  border-radius:999px;padding:.3rem .9rem;cursor:pointer;text-decoration:none}
+.bar a:hover,.theme:hover{color:var(--ink)}
+.bar a[hidden]{display:none}
+h1{font-family:"Noto Serif TC",serif;font-size:clamp(1.75rem,4vw,2.5rem);margin:.5rem 0 .25rem;
+  border-left:6px solid var(--seal);padding-left:1rem;line-height:1.3}
+.sub{color:var(--muted);margin:0 0 2rem;padding-left:1.4rem;max-width:44rem}
+
+.layout{display:grid;grid-template-columns:minmax(0,26rem) minmax(0,1fr);gap:2.5rem;align-items:start;padding-bottom:3rem}
+fieldset{border:0;border-top:1px solid var(--line);margin:0;padding:1.25rem 0 .5rem}
+legend{font-family:"Noto Serif TC",serif;font-weight:700;font-size:1.0625rem;padding:0 .75rem 0 0}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:1rem}
+.field{margin-bottom:1rem}
+label.l{display:block;font-weight:500;font-size:.9375rem;margin-bottom:.25rem}
+.hint{font-size:.8125rem;color:var(--muted);margin:.25rem 0 0}
+input[type=text],select,textarea{width:100%;font:inherit;color:var(--ink);background:var(--surface);
+  border:1px solid var(--line);border-radius:6px;padding:.5rem .65rem;min-height:44px}
+textarea{resize:vertical;min-height:5rem}
+.checks{display:flex;flex-wrap:wrap;gap:.5rem}
+.checks label{display:inline-flex;align-items:center;gap:.4rem;border:1px solid var(--line);background:var(--surface);
+  border-radius:999px;padding:.35rem .85rem;cursor:pointer;font-size:.9375rem;min-height:40px}
+.checks input{accent-color:var(--seal);width:1rem;height:1rem}
+.checks label:has(input:checked){border-color:var(--jade);box-shadow:inset 0 0 0 1px var(--jade)}
+button.btn{font:inherit;font-weight:500;border-radius:6px;padding:.5rem 1rem;cursor:pointer;min-height:44px;
+  border:1px solid var(--line);background:var(--surface);color:var(--ink)}
+button.btn.primary{background:var(--seal);border-color:var(--seal);color:var(--seal-ink)}
+button.btn.small{min-height:36px;padding:.25rem .7rem;font-size:.875rem}
+button.btn:hover{filter:brightness(1.07)}
+.btns{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.5rem}
+
+.gridwrap{overflow-x:auto;border:1px solid var(--line);border-radius:6px;background:var(--surface)}
+table.edit{border-collapse:collapse;width:100%;min-width:20rem}
+table.edit th,table.edit td{padding:.25rem;border-bottom:1px solid var(--line);vertical-align:middle}
+table.edit input{min-height:38px;padding:.3rem .5rem;border-radius:4px;border:1px solid transparent;background:transparent}
+table.edit input:hover,table.edit input:focus{border-color:var(--line);background:var(--surface)}
+table.edit thead input{font-weight:700}
+.x{width:2rem;height:2rem;border:0;background:none;color:var(--muted);cursor:pointer;font-size:1.1rem;border-radius:4px}
+.x:hover{color:var(--seal)}
+
+.pane h2{font-family:"Noto Serif TC",serif;font-size:1.25rem;margin:0}
+.pane-head{display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap;margin-bottom:1rem}
+.meta{font-size:.875rem;color:var(--muted)}
+
+/* 工作單：永遠像紙張，不隨深色模式變化 */
+.sheet{background:#fff;color:#1d2a44;border:1px solid #c9d3d1;border-radius:4px;padding:1.75rem 2rem;margin-bottom:1.5rem}
+.sheet h3{font-family:"Noto Serif TC",serif;font-size:1.5rem;margin:0;line-height:1.35}
+.sheet .who{display:inline-block;font-family:"Noto Serif TC",serif;font-weight:700;font-size:1.0625rem;
+  color:#fff;background:#b3342a;border-radius:4px;padding:.05rem .7rem;margin-bottom:.5rem}
+.sheet .who.t{background:#2f6f63}
+.sheet .lvl{font-size:.875rem;color:#55627a;margin:.15rem 0 1rem}
+.sheet h4{font-size:1rem;margin:1.25rem 0 .35rem}
+.sheet ol,.sheet ul{margin:.25rem 0;padding-left:1.4rem}
+.sheet .en{color:#55627a;font-size:.9375rem}
+.sheet .box{border:1.5px solid #1d2a44;border-radius:4px;padding:.6rem 1rem;margin-top:.35rem}
+.sheet .box p{margin:.1rem 0}
+table.ws{border-collapse:collapse;width:100%;margin-top:.5rem;table-layout:fixed}
+table.ws th,table.ws td{border:1.5px solid #1d2a44;padding:.55rem .6rem;text-align:center;font-size:1.0625rem;height:3rem;word-break:break-word}
+table.ws th{background:#e6ecea;font-weight:700}
+table.ws td.lab{background:#f3f6f5;font-weight:500}
+table.ws td.gap{background:#fff;box-shadow:inset 0 0 0 9999px #fbf1ef;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.sheet .need{font-weight:500;margin:.75rem 0 0}
+.sheet.empty{text-align:center;color:#55627a}
+
+@media (max-width:60rem){ .layout{grid-template-columns:1fr} }
+@media (max-width:34rem){ .row{grid-template-columns:1fr} .sheet{padding:1.25rem 1rem} }
+
+@page{size:A4;margin:16mm}
+@media print{
+  body{background:#fff}
+  .bar,.sub,h1,form,.pane-head,footer{display:none!important}
+  .wrap{max-width:none;padding:0}
+  .layout{display:block;padding:0}
+  .sheet{border:0;border-radius:0;padding:0;margin:0;page-break-after:always;break-after:page}
+  .sheet:last-child{page-break-after:auto;break-after:auto}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="bar">
+    <a id="homeLink" href="#" hidden>回到備課系統首頁</a>
+    <button class="theme" id="themeBtn" type="button" aria-label="切換淺色或深色模式">切換深色模式</button>
+  </div>
+
+  <h1>Information Gap（資訊差）工作單生成器</h1>
+  <p class="sub">輸入一份完整的表格，工具會把資訊分給學生 A 和學生 B，每人只拿到一半。兩人必須用華語互相詢問，才能把表格填完整。</p>
+
+  <div class="layout">
+    <form id="form" onsubmit="return false" aria-label="工作單設定">
+      <fieldset>
+        <legend>活動資訊</legend>
+        <div class="field">
+          <label class="l" for="title">活動標題</label>
+          <input type="text" id="title" value="週末活動">
+        </div>
+        <div class="row">
+          <div class="field">
+            <label class="l" for="level">華語程度</label>
+            <select id="level">
+              <option>入門級（A1）</option>
+              <option selected>基礎級（A2）</option>
+              <option>進階級（B1）</option>
+              <option>高階級（B2）</option>
+              <option>流利級（C1）</option>
+            </select>
+          </div>
+          <div class="field">
+            <label class="l" for="medium">說明文字</label>
+            <select id="medium">
+              <option value="zh" selected>只用中文</option>
+              <option value="en">中文加英文</option>
+            </select>
+          </div>
+        </div>
+        <div class="field">
+          <label class="l" for="preset">範例主題</label>
+          <div class="btns" style="margin-top:0">
+            <select id="preset" style="flex:1">
+              <option value="weekend">週末活動</option>
+              <option value="friends">朋友資料</option>
+              <option value="menu">餐廳菜單</option>
+            </select>
+            <button type="button" class="btn" id="loadPreset">載入範例</button>
+          </div>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>完整表格（教師版）</legend>
+        <p class="hint" style="margin-top:0">第一欄是項目名稱，兩位學生都看得到。其他欄的內容會被分給 A 和 B。</p>
+        <div class="gridwrap"><table class="edit" id="grid"></table></div>
+        <div class="btns">
+          <button type="button" class="btn small" id="addRow">新增一列</button>
+          <button type="button" class="btn small" id="addCol">新增一欄</button>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>資訊怎麼分</legend>
+        <div class="field">
+          <label class="l" for="mode">分配方式</label>
+          <select id="mode">
+            <option value="checker" selected>交錯分配（每人各拿一半，最平均）</option>
+            <option value="column">按欄分配（A 拿單數欄，B 拿雙數欄）</option>
+            <option value="row">按列分配（A 拿單數列，B 拿雙數列）</option>
+            <option value="random">隨機分配</option>
+          </select>
+        </div>
+        <button type="button" class="btn small" id="reshuffle" hidden>重新隨機分配</button>
+        <p class="hint">每一格資訊只會出現在 A 或 B 其中一份，不會兩邊都有，也不會兩邊都沒有。</p>
+      </fieldset>
+
+      <fieldset>
+        <legend>語言提示</legend>
+        <div class="field">
+          <label class="l" for="stems">句型提示（可自行修改）</label>
+          <textarea id="stems" style="min-height:7rem"></textarea>
+          <div class="btns"><button type="button" class="btn small" id="regenStems">依表格重新產生</button></div>
+        </div>
+        <div class="field">
+          <label class="l" for="bank">可以用的詞（選填）</label>
+          <textarea id="bank" placeholder="例如：看電影、爬山、逛街"></textarea>
+        </div>
+        <div class="field">
+          <label class="l" for="after">完成後的追加任務（選填）</label>
+          <textarea id="after" placeholder="例如：和你的同學比較，你們這個週末有哪些活動一樣？"></textarea>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>要列印的內容</legend>
+        <div class="checks" role="group" aria-label="列印內容">
+          <label><input type="checkbox" id="showA" checked> 學生 A</label>
+          <label><input type="checkbox" id="showB" checked> 學生 B</label>
+          <label><input type="checkbox" id="showT" checked> 教師解答</label>
+        </div>
+      </fieldset>
+    </form>
+
+    <section class="pane" aria-label="工作單預覽">
+      <div class="pane-head">
+        <h2>預覽</h2>
+        <span class="meta" id="meta" aria-live="polite"></span>
+        <button type="button" class="btn primary" id="printBtn">列印或存成 PDF</button>
+      </div>
+      <div id="sheets"></div>
+    </section>
+  </div>
+</div>
+
+<script>
+/* 若這個工具與首頁放在不同的 repo，請在這裡填首頁網址；留空則不顯示返回連結 */
+const HOME_URL = "";
+
+const PRESETS = {
+  weekend: {
+    title: "週末活動", level: "基礎級（A2）",
+    headers: ["朋友", "星期六", "星期日"],
+    rows: [["小美","看電影","爬山"],["大雄","打籃球","在家睡覺"],["阿華","逛街","做菜"],["小林","去咖啡店","游泳"]],
+    bank: "看電影、爬山、打籃球、逛街、做菜、游泳",
+    after: "和你的同學比較，你們這個週末有哪些活動一樣？"
+  },
+  friends: {
+    title: "認識新朋友", level: "基礎級（A2）",
+    headers: ["姓名", "生日", "職業", "興趣"],
+    rows: [["王明","三月五號","老師","打籃球"],["李華","七月十二號","醫生","看書"],["陳美","十月三號","學生","旅行"],["張強","十二月二十號","工程師","聽音樂"]],
+    bank: "",
+    after: "選一個人，向全班介紹他。"
+  },
+  menu: {
+    title: "餐廳菜單", level: "入門級（A1）",
+    headers: ["菜名", "價格", "口味"],
+    rows: [["牛肉麵","一百八十元","辣"],["小籠包","一百二十元","不辣"],["珍珠奶茶","六十元","甜"],["炒飯","一百元","不辣"],["豆花","五十元","甜"]],
+    bank: "一百、一百二十、一百八十、辣、不辣、甜",
+    after: "兩個人一起決定要點什麼，總共要付多少錢？"
+  }
+};
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+let headers = [], rows = [], seed = 1, stemsAuto = true;
+const MAX_ROWS = 12, MAX_COLS = 6;
+
+/* ---------------- 資料表編輯 ---------------- */
+function renderGrid(){
+  const t = $("grid");
+  let h = "<thead><tr>";
+  headers.forEach((v, c) => {
+    h += `<th scope="col"><input type="text" data-r="-1" data-c="${c}" value="${esc(v)}" aria-label="第 ${c+1} 欄標題">` +
+         (c > 0 && headers.length > 2 ? `<button type="button" class="x" data-delcol="${c}" aria-label="刪除第 ${c+1} 欄">×</button>` : "") + `</th>`;
+  });
+  h += "<th></th></tr></thead><tbody>";
+  rows.forEach((r, ri) => {
+    h += "<tr>";
+    r.forEach((v, c) => { h += `<td><input type="text" data-r="${ri}" data-c="${c}" value="${esc(v)}" aria-label="第 ${ri+1} 列第 ${c+1} 欄"></td>`; });
+    h += `<td>${rows.length > 2 ? `<button type="button" class="x" data-delrow="${ri}" aria-label="刪除第 ${ri+1} 列">×</button>` : ""}</td></tr>`;
+  });
+  h += "</tbody>";
+  t.innerHTML = h;
+  $("addRow").disabled = rows.length >= MAX_ROWS;
+  $("addCol").disabled = headers.length >= MAX_COLS;
+}
+
+$("grid").addEventListener("input", e => {
+  const el = e.target;
+  if(el.dataset.r === undefined) return;
+  const r = +el.dataset.r, c = +el.dataset.c;
+  if(r < 0) headers[c] = el.value; else rows[r][c] = el.value;
+  if(r < 0 && stemsAuto) $("stems").value = defaultStems();
+  render();
+});
+$("grid").addEventListener("click", e => {
+  const dc = e.target.dataset.delcol, dr = e.target.dataset.delrow;
+  if(dc !== undefined){ const c = +dc; headers.splice(c,1); rows.forEach(r => r.splice(c,1)); }
+  else if(dr !== undefined){ rows.splice(+dr,1); }
+  else return;
+  if(stemsAuto) $("stems").value = defaultStems();
+  renderGrid(); render();
+});
+$("addRow").addEventListener("click", () => { rows.push(headers.map(() => "")); renderGrid(); render(); });
+$("addCol").addEventListener("click", () => {
+  headers.push("新欄位"); rows.forEach(r => r.push(""));
+  if(stemsAuto) $("stems").value = defaultStems();
+  renderGrid(); render();
+});
+
+/* ---------------- 句型提示 ---------------- */
+function defaultStems(){
+  const lines = headers.slice(1).map(h => `請問……的${h || "……"}是什麼？`);
+  lines.push("……的……是……。");
+  return lines.join("\n");
+}
+$("stems").addEventListener("input", () => { stemsAuto = false; render(); });
+$("regenStems").addEventListener("click", () => { stemsAuto = true; $("stems").value = defaultStems(); render(); });
+
+/* ---------------- 分配 ---------------- */
+function rng(a){
+  return function(){
+    a |= 0; a = a + 0x6D2B79F5 | 0;
+    let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+/* 回傳 owner[r][c]：'A' 或 'B'（c = 0 為項目名稱，兩人共有，記為 null） */
+function assign(){
+  const nr = rows.length, nc = headers.length;
+  let mode = $("mode").value;
+  if(mode === "column" && nc - 1 < 2) mode = "checker";
+  if(mode === "row" && nr < 2) mode = "checker";
+  const owner = rows.map(() => Array(nc).fill(null));
+  if(mode === "random"){
+    const cells = [];
+    for(let r = 0; r < nr; r++) for(let c = 1; c < nc; c++) cells.push([r,c]);
+    const rand = rng(seed);
+    for(let i = cells.length - 1; i > 0; i--){ const j = Math.floor(rand() * (i + 1)); [cells[i], cells[j]] = [cells[j], cells[i]]; }
+    cells.forEach(([r,c], i) => { owner[r][c] = i < Math.ceil(cells.length / 2) ? "A" : "B"; });
+  } else {
+    for(let r = 0; r < nr; r++) for(let c = 1; c < nc; c++){
+      const k = mode === "checker" ? (r + c) : mode === "column" ? (c - 1) : r;
+      owner[r][c] = k % 2 === 0 ? "A" : "B";
+    }
+  }
+  return owner;
+}
+
+/* ---------------- 工作單 ---------------- */
+function instructions(en){
+  let h = `<ol>
+    <li>看你的表格，找出空白的格子。</li>
+    <li>用句型問你的同學，不可以看對方的表格。</li>
+    <li>把聽到的答案寫在空格裡。</li>
+    <li>完成後，兩個人一起核對表格。</li>
+  </ol>`;
+  if(en) h += `<p class="en">You and your partner each have an incomplete table. Ask your partner in Chinese to fill in the blanks. Do not look at your partner's sheet. When you finish, check your answers together.</p>`;
+  return h;
+}
+
+function tableHtml(owner, who){
+  let h = "<table class='ws'><thead><tr>" + headers.map(v => `<th scope="col">${esc(v)}</th>`).join("") + "</tr></thead><tbody>";
+  rows.forEach((r, ri) => {
+    h += "<tr>";
+    r.forEach((v, c) => {
+      if(c === 0) h += `<td class="lab">${esc(v)}</td>`;
+      else if(who === "T" || owner[ri][c] === who) h += `<td>${esc(v)}</td>`;
+      else h += `<td class="gap"></td>`;
+    });
+    h += "</tr>";
+  });
+  return h + "</tbody></table>";
+}
+
+function count(owner, who){
+  let n = 0;
+  owner.forEach(r => r.forEach(o => { if(o && o !== who) n++; }));
+  return n;
+}
+
+function sheet(who, owner){
+  const title = $("title").value.trim() || "資訊差活動";
+  const en = $("medium").value === "en";
+  const stems = $("stems").value.split("\n").map(s => s.trim()).filter(Boolean);
+  const bank = $("bank").value.trim(), after = $("after").value.trim();
+  const level = $("level").value;
+  if(who === "T"){
+    return `<section class="sheet" aria-label="教師解答">
+      <span class="who t">教師解答</span>
+      <h3>${esc(title)}</h3>
+      <p class="lvl">${esc(level)}</p>
+      ${tableHtml(owner, "T")}
+      <h4>活動說明</h4>
+      <ul>
+        <li>學生 A 需要問 ${count(owner,"A")} 個問題，學生 B 需要問 ${count(owner,"B")} 個問題。</li>
+        <li>請兩人一組，各拿一份，活動中不能看對方的表格。</li>
+        <li>完成後，讓學生用這張解答互相核對。</li>
+      </ul>
+    </section>`;
+  }
+  return `<section class="sheet" aria-label="學生 ${who} 工作單">
+    <span class="who">學生 ${who}</span>
+    <h3>${esc(title)}</h3>
+    <p class="lvl">${esc(level)}</p>
+    <h4>怎麼做</h4>
+    ${instructions(en)}
+    ${stems.length ? `<h4>可以這樣問</h4><div class="box">${stems.map(s => `<p>${esc(s)}</p>`).join("")}</div>` : ""}
+    ${bank ? `<h4>可以用的詞</h4><div class="box"><p>${esc(bank)}</p></div>` : ""}
+    <h4>你的表格</h4>
+    ${tableHtml(owner, who)}
+    <p class="need">你需要問 ${count(owner, who)} 個問題。</p>
+    ${after ? `<h4>完成後</h4><div class="box"><p>${esc(after)}</p></div>` : ""}
+  </section>`;
+}
+
+function render(){
+  const owner = assign();
+  const out = [];
+  if($("showA").checked) out.push(sheet("A", owner));
+  if($("showB").checked) out.push(sheet("B", owner));
+  if($("showT").checked) out.push(sheet("T", owner));
+  $("sheets").innerHTML = out.length ? out.join("") : `<section class="sheet empty"><p>請在左邊至少勾選一份要列印的內容。</p></section>`;
+  const cells = rows.length * (headers.length - 1);
+  $("meta").textContent = `${cells} 格資訊・A 要問 ${count(owner,"A")} 題・B 要問 ${count(owner,"B")} 題`;
+  $("reshuffle").hidden = $("mode").value !== "random";
+}
+
+/* ---------------- 事件 ---------------- */
+["title","level","medium","mode","bank","after","showA","showB","showT"].forEach(id => {
+  $(id).addEventListener("input", render);
+  $(id).addEventListener("change", render);
+});
+$("reshuffle").addEventListener("click", () => { seed++; render(); });
+$("printBtn").addEventListener("click", () => window.print());
+
+function loadPreset(key){
+  const p = PRESETS[key];
+  $("title").value = p.title; $("level").value = p.level;
+  $("bank").value = p.bank; $("after").value = p.after;
+  headers = p.headers.slice(); rows = p.rows.map(r => r.slice());
+  stemsAuto = true; $("stems").value = defaultStems();
+  renderGrid(); render();
+}
+$("loadPreset").addEventListener("click", () => loadPreset($("preset").value));
+
+if(HOME_URL){ const h = $("homeLink"); h.href = HOME_URL; h.hidden = false; }
+
+const btn = $("themeBtn");
+const mq = window.matchMedia("(prefers-color-scheme: dark)");
+const cur = () => document.documentElement.dataset.theme || (mq.matches ? "dark" : "light");
+const lab = () => btn.textContent = cur() === "dark" ? "切換淺色模式" : "切換深色模式";
+btn.addEventListener("click", () => { document.documentElement.dataset.theme = cur()==="dark" ? "light" : "dark"; lab(); });
+lab();
+
+loadPreset("weekend");
+</script>
+</body>
+</html>
